@@ -1,0 +1,8 @@
+#Tokens produção
+#
+# Este arquivo é reescrito automaticamente pelo playbook (role producao) a cada novo
+# tenant criado. O arquivo real (tokens-prod.yml) não é versionado - crie-o localmente
+# vazio (ou com o cabeçalho acima) antes da primeira execução.
+
+Account: exemplo
+token: 0000000000000000000000000000000000000000000000000000000000000

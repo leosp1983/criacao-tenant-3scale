@@ -1,0 +1,16 @@
+- hosts: localhost
+  gather_facts: no
+
+  tasks:
+
+    - include_role:
+        name: desenvolvimento  
+      when: ambiente == 'desenvolvimento'
+    
+    - include_role:
+        name: homologacao  
+      when: ambiente == 'homologacao'
+    
+    - include_role:
+        name: producao  
+      when: ambiente == 'producao'

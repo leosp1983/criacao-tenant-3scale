@@ -1,0 +1,89 @@
+- name: Validando se o tenant {{tnt}} já existe!
+  ansible.builtin.shell: curl -X GET \
+    https://master.api.ocpdh.example.com/admin/api/accounts.xml \
+    -d "access_token={{token_master_ocpdh}}" -k\
+    -d "state=approved" \
+    -d "page=1" \
+    -d "per_page=500" | xmllint --format - | grep "{{tnt}}-hml" || /bin/true
+  register: accountslist
+  ignore_errors: true
+
+- name: Criando o tenant {{tnt}}
+  ansible.builtin.shell: curl -X POST  \
+    https://master.api.ocpdh.example.com/master/api/providers.xml \
+    -d "access_token={{token_master_ocpdh}}" -k \
+    -d "org_name={{tnt}}-hml" \
+    -d "username=svc_devops" \
+    --data-urlencode "email=infraestrutura@example.com" \
+    -d "password={{ tenant_admin_password }}"
+  register: tenantid
+  when: accountslist.stdout == ""
+
+- name: Coletando o token para salvar em https://git.example.com/aap/criacao-tenant-3scale/-/tree/main/tokens
+  ansible.builtin.debug:
+    msg: "{{ tenantid.stdout | regex_findall('(?:[A-Za-z0-9]{1,})(?=<\\/value>)') }}"
+  register: accesstokens
+  when: accountslist.stdout == ""
+    
+- name: Colentando a id do user para ativação
+  ansible.builtin.debug:
+    msg: "{{ tenantid.stdout | regex_findall('\\b(?:[0-9]{1,5}\\b)(?=<\\/id>)') }}"
+  register: id
+  when: accountslist.stdout == ""
+  
+- name: Ativando o tenant {{tnt}} e o usuário svc_devops para administração
+  ansible.builtin.shell: curl -X PUT \
+    https://master.api.ocpdh.example.com/admin/api/accounts/{{id.msg[0]}}/users/{{id.msg[4]}}/activate.xml \
+    -d "access_token={{token_master_ocpdh}}" -k
+  when: accountslist.stdout == ""
+
+- ansible.builtin.pause:
+    seconds: 30
+
+- name: Criando integração com o realm 3scale-infra no https://sso-hml.example.com/auth/
+  ansible.builtin.shell: curl -X POST \
+    https://{{tnt}}-hml-admin.api.ocpdh.example.com/admin/api/account/authentication_providers.xml \
+    -d "access_token={{accesstokens.msg[0]}}" -k \
+    -d "kind=keycloak" \
+    -d "client_id=3scale-admin" \
+    -d "client_secret={{ rhsso_client_secret_hml }}" \
+    -d "site=https://sso-hml.example.com/auth/realms/3scale-infra" \
+    -d "skip_ssl_certificate_verification=True" \
+    -d "published=True"
+  when: accountslist.stdout == ""
+
+- name: Fazendo pull para sincronizar as últimas atualizações do projeto
+  ansible.builtin.shell: git pull --force --all --quiet --no-verify
+  args:
+    chdir: /root/git/criacao-tenant-3scale
+  delegate_to: jumphost3.example.local
+  vars:
+    ansible_ssh_user: "{{user}}"
+    ansible_ssh_password: "{{pass}}"
+  when: accountslist.stdout == ""
+
+- name: Salvando o token 
+  ansible.builtin.lineinfile:
+    path: /root/git/criacao-tenant-3scale/tokens/tokens-corp.yaml
+    state: present
+    line: "\nAccount: {{tnt}}-hml\ntoken: {{accesstokens.msg[0]}}"
+    backup: no
+  delegate_to: jumphost3.example.local
+  vars:
+    ansible_ssh_user: "{{user}}"
+    ansible_ssh_password: "{{pass}}"
+  when: accountslist.stdout == ""
+
+- name: Realizando o commit e push do token do tenant
+  ansible.builtin.shell: "{{item}}"
+  args:
+    chdir: /root/git/criacao-tenant-3scale
+  with_items: 
+    - git add --all --ignore-errors --force
+    - git commit --all --no-verify --quiet --allow-empty-message --no-edit
+    - git push --all --force --quiet
+  delegate_to: jumphost3.example.local
+  vars:
+    ansible_ssh_user: "{{user}}"
+    ansible_ssh_password: "{{pass}}"
+  when: accountslist.stdout == ""
